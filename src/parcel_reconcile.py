@@ -111,6 +111,21 @@ def reconcile_csv_files(paths: Iterable[str | Path], db_path: str | Path | None 
     initialize_database(db_path)
     with connect(db_path) as conn:
         for row in records.to_dict(orient="records"):
+            # CSVs may not contain every canonical field, so explicitly supply
+            # null values for absent columns before binding the SQL parameters.
+            params = {
+                "apn": row.get("apn"),
+                "attom_id": row.get("attom_id"),
+                "county": row.get("county"),
+                "state": row.get("state"),
+                "address": row.get("address"),
+                "assessed_value": row.get("assessed_value"),
+                "reo_value": row.get("reo_value"),
+                "value_delta": row.get("value_delta"),
+                "status": row.get("status"),
+                "flags": json.dumps(row["flags"]),
+                "source": row.get("source"),
+            }
             conn.execute("""INSERT INTO parcels(apn,attom_id,county,state,address,assessed_value,reo_value,value_delta,status,flags,source)
                 VALUES(:apn,:attom_id,:county,:state,:address,:assessed_value,:reo_value,:value_delta,:status,:flags,:source)
                 ON CONFLICT(apn) DO UPDATE SET
@@ -124,7 +139,7 @@ def reconcile_csv_files(paths: Iterable[str | Path], db_path: str | Path | None 
                     status=excluded.status,
                     flags=excluded.flags,
                     source=COALESCE(excluded.source, parcels.source),
-                    updated_at=CURRENT_TIMESTAMP""", {**row, "flags": json.dumps(row["flags"])})
+                    updated_at=CURRENT_TIMESTAMP""", params)
     return {"upserted": len(records), "exceptions": exceptions, "records": records.to_dict(orient="records")}
 
 
