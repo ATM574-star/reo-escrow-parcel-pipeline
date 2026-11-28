@@ -1,6 +1,8 @@
 """SQLite schema and connection helpers for the REO pipeline."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import os
 from pathlib import Path
 
@@ -9,8 +11,9 @@ STATUS_SQL = "'INTAKE','TITLE_REVIEW','ESCROW_OPEN','CLEAR_TO_CLOSE','CLOSED','E
 DEFAULT_DB_PATH = os.getenv("DATABASE_PATH", "reo_pipeline.sqlite3")
 
 
+@contextmanager
 def connect(db_path: str | os.PathLike[str] | None = None):
-    """Return a row-enabled SQLite connection with foreign keys enforced."""
+    """Yield a row-enabled SQLite connection and always close it."""
     import sqlite3
 
     path = str(db_path or DEFAULT_DB_PATH)
@@ -19,7 +22,12 @@ def connect(db_path: str | os.PathLike[str] | None = None):
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    try:
+        # Preserve SQLite's commit-on-success and rollback-on-error behavior.
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def initialize_database(db_path: str | os.PathLike[str] | None = None) -> None:
