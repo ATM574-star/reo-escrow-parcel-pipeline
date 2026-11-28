@@ -11,7 +11,7 @@ from typing import Any
 
 from .db_schema import connect, initialize_database
 
-DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%d-%b-%Y", "%Y%m%d", "%m-%d-%Y")
+DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%m-%d-%y", "%d-%b-%Y", "%Y%m%d", "%m-%d-%Y")
 
 
 def normalize_date(value: object) -> str | None:
