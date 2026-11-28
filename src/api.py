@@ -46,6 +46,17 @@ def create_app(db_path: str | None = None) -> Flask:
             return jsonify({"error": "expected_json_object"}), 400
         result = validate_packet(packet)
         audit = log_packet_audit(packet, database)
+        with connect(database) as conn:
+            conn.execute(
+                """INSERT INTO escrow_title_packets(packet_json, validation_json, status, sha256)
+                   VALUES (?, ?, ?, ?)""",
+                (
+                    json.dumps(packet, sort_keys=True),
+                    json.dumps(result, sort_keys=True),
+                    result["status"],
+                    audit["sha256"],
+                ),
+            )
         return jsonify({**result, **audit}), 200
 
     @app.get("/api/transactions/summary")

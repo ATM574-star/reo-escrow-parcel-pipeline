@@ -40,7 +40,9 @@ def validate_packet(packet: dict[str, Any], today: date | None = None) -> dict[s
     wire = packet.get("wire_instructions", {}) or {}
     if not isinstance(wire, dict):
         wire = {}
-    if not bool(wire.get("verified", packet.get("wire_verified", False))):
+    # Only a JSON boolean true qualifies as the caller's checklist assertion.
+    # This is not independent validation of bank or payment instructions.
+    if wire.get("verified", packet.get("wire_verified", False)) is not True:
         flags.append("wire_instructions_unverified")
     if wire.get("routing_number") and not str(wire["routing_number"]).isdigit():
         flags.append("invalid_wire_routing_number_format")

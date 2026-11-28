@@ -32,6 +32,17 @@ def test_packet_exception_detection():
     assert "wire_instructions_unverified" in result["flags"]
 
 
+def test_wire_verified_requires_boolean_true():
+    packet = {
+        "documents": {name: True for name in REQUIRED_DOCUMENTS},
+        "title_commitment_expires": "2030-12-31",
+        "wire_instructions": {"verified": "false", "routing_number": "123456789"},
+    }
+    result = validate_packet(packet, today=date(2026, 1, 1))
+    assert result["status"] == "EXCEPTION"
+    assert "wire_instructions_unverified" in result["flags"]
+
+
 def test_valid_packet_and_expired_commitment():
     full = {"documents": {name: True for name in REQUIRED_DOCUMENTS},
             "wire_instructions": {"verified": True, "routing_number": "123456789"},
@@ -63,4 +74,6 @@ def test_api_endpoints(tmp_path):
     assert response.status_code == 200
     assert response.json["status"] == "EXCEPTION"
     assert len(response.json["sha256"]) == 64
-    assert client.get("/api/transactions/summary").status_code == 200
+    summary = client.get("/api/transactions/summary")
+    assert summary.status_code == 200
+    assert summary.json["packets_by_status"] == {"EXCEPTION": 1}
