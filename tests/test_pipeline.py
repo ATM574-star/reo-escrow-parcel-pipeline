@@ -100,15 +100,17 @@ def test_api_endpoints(tmp_path):
     db = str(tmp_path / "test.sqlite3")
     initialize_database(db)
     with connect(db) as conn:
-        conn.execute("INSERT INTO parcels(apn,county,state) VALUES('001','Denver','CO')")
+        conn.execute("INSERT INTO parcels(apn,county,state) VALUES('01234','Riverside','CA')")
     client = create_app(db).test_client()
     assert client.get("/api/health").status_code == 200
-    assert client.get("/api/parcels").json[0]["apn"] == "001"
-    assert client.get("/api/parcels/001").status_code == 200
+    assert client.get("/api/parcels").json[0]["apn"] == "01234"
+    assert client.get("/api/parcels/01234").status_code == 200
+    assert client.get("/api/parcels/01-234").status_code == 200
+    assert client.get("/api/parcels").json[0]["apn"] == "01234"
     response = client.post("/api/escrow/validate", json={"documents": {}})
     assert response.status_code == 200
     assert response.json["status"] == "EXCEPTION"
-    assert len(response.json["sha256"])== 64
+    assert len(response.json["sha256"]) == 64
     summary = client.get("/api/transactions/summary")
     assert summary.status_code == 200
     assert summary.json["packets_by_status"] == {"EXCEPTION": 1}
