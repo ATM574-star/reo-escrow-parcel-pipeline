@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 from pathlib import Path
 
 STATUSES = ("INTAKE", "TITLE_REVIEW", "ESCROW_OPEN", "CLEAR_TO_CLOSE", "CLOSED", "EXCEPTION")
@@ -10,8 +9,10 @@ STATUS_SQL = "'INTAKE','TITLE_REVIEW','ESCROW_OPEN','CLEAR_TO_CLOSE','CLOSED','E
 DEFAULT_DB_PATH = os.getenv("DATABASE_PATH", "reo_pipeline.sqlite3")
 
 
-def connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
+def connect(db_path: str | os.PathLike[str] | None = None):
     """Return a row-enabled SQLite connection with foreign keys enforced."""
+    import sqlite3
+
     path = str(db_path or DEFAULT_DB_PATH)
     if path != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -79,6 +80,8 @@ def initialize_database(db_path: str | os.PathLike[str] | None = None) -> None:
             hmac_sha256 TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_legacy_id
+            ON transactions(legacy_id) WHERE legacy_id IS NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_parcels_apn ON parcels(apn);
         CREATE INDEX IF NOT EXISTS idx_parcels_attom ON parcels(attom_id);
         CREATE INDEX IF NOT EXISTS idx_parcels_status ON parcels(status);
