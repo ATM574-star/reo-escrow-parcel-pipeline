@@ -6,7 +6,8 @@ import pandas as pd
 from src.crypto_audit import sha256_hex, verify_hmac
 from src.db_schema import initialize_database, connect
 from src.escrow_title_validator import REQUIRED_DOCUMENTS, validate_packet
-from src.parcel_reconcile import normalize_apn, reconcile_frames
+from src.legacy_archive_parser import ingest_legacy_csv
+from src.parcel_reconcile import normalize_apn, reconcile_frames, reconcile_csv_files
 from src.api import create_app
 
 
@@ -23,6 +24,15 @@ def test_reconcile_assessment_and_reo_records():
     assert result.iloc[0]["apn"] == "01234"
     assert result.iloc[0]["value_delta"] == 25000
     assert result.iloc[0]["status"] == "INTAKE"
+
+
+def test_reconcile_flags_identity_conflicts():
+    one = pd.DataFrame([{"APN": "001", "County": "Riverside", "State": "CA", "Address": "100 Main St"}])
+    two = pd.DataFrame([{"APN": "001", "County": "San Bernardino", "State": "CA", "Address": "200 Main St"}])
+    result, exceptions = reconcile_frames([(one, "one.csv"), (two, "two.csv")])
+    assert not exceptions
+    assert "conflicting_county" in result.iloc[0]["flags"]
+    assert "conflicting_address" in result.iloc[0]["flags"]
 
 
 def test_packet_exception_detection():
@@ -61,15 +71,42 @@ def test_sha_and_hmac_tamper_detection():
     assert not verify_hmac(changed, signature, "test-secret")
 
 
+def test_duplicate_legacy_import_is_ignored(tmp_path):
+    db = str(tmp_path / "legacy.sqlite3")
+    csv_path = tmp_path / "legacy.csv"
+    csv_path.write_text("id,date,description,amount,currency\nE1,2026-01-02,Escrow fee,250.00,USD\n", encoding="utf-8")
+    assert ingest_legacy_csv(csv_path, db)["inserted"] == 1
+    assert ingest_legacy_csv(csv_path, db)["inserted"] == 0
+
+
+def test_partial_parcel_update_preserves_existing_data(tmp_path):
+    db = str(tmp_path / "parcels.sqlite3")
+    full = tmp_path / "full.csv"
+    partial = tmp_path / "partial.csv"
+    full.write_text("APN,County,State,Address,Assessed Value,REO Value\n001,Riverside,CA,100 Main St,100000,125000\n", encoding="utf-8")
+    partial.write_text("APN,Address\n001,100 Main St\n", encoding="utf-8")
+    reconcile_csv_files([full], db)
+    reconcile_csv_files([partial], db)
+    initialize_database(db)
+    with connect(db) as conn:
+        row = conn.execute("SELECT * FROM parcels WHERE apn = '001'").fetchone()
+    assert row["county"] == "Riverside"
+    assert row["state"] == "CA"
+    assert row["assessed_value"] == 100000
+    assert row["reo_value"] == 125000
+
+
 def test_api_endpoints(tmp_path):
     db = str(tmp_path / "test.sqlite3")
     initialize_database(db)
     with connect(db) as conn:
-        conn.execute("INSERT INTO parcels(apn,county,state) VALUES('001','Denver','CO')")
+        conn.execute("INSERT INTO parcels(apn,county,state) VALUES('01234','Riverside','CA')")
     client = create_app(db).test_client()
     assert client.get("/api/health").status_code == 200
-    assert client.get("/api/parcels").json[0]["apn"] == "001"
-    assert client.get("/api/parcels/001").status_code == 200
+    assert client.get("/api/parcels").json[0]["apn"] == "01234"
+    assert client.get("/api/parcels/01234").status_code == 200
+    assert client.get("/api/parcels/01-234").status_code == 200
+    assert client.get("/api/parcels").json[0]["apn"] == "01234"
     response = client.post("/api/escrow/validate", json={"documents": {}})
     assert response.status_code == 200
     assert response.json["status"] == "EXCEPTION"

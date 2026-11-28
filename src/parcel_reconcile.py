@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sqlite3
 from pathlib import Path
 from typing import Iterable
 
@@ -73,6 +72,7 @@ def reconcile_frames(frames: Iterable[tuple[pd.DataFrame, str]]) -> tuple[pd.Dat
     flags: dict[str, set[str]] = {}
     exceptions: list[dict[str, object]] = []
     seen_per_source: set[tuple[str, str]] = set()
+    core_fields = ("attom_id", "county", "state", "address", "assessed_value", "reo_value")
     for raw, source in frames:
         for record in _canonicalize(raw, source).to_dict(orient="records"):
             apn = str(record.get("apn") or "")
@@ -85,19 +85,18 @@ def reconcile_frames(frames: Iterable[tuple[pd.DataFrame, str]]) -> tuple[pd.Dat
                 exceptions.append({"apn": apn, "source": source, "reason": "duplicate_parcel"})
             seen_per_source.add(pair)
             current = rows.setdefault(apn, {"apn": apn, "source": source})
-            for field in ("attom_id", "county", "state", "address", "assessed_value", "reo_value"):
+            for field in core_fields:
                 value = record.get(field)
                 if value is not None and not (isinstance(value, float) and pd.isna(value)):
                     if current.get(field) is None:
                         current[field] = value
-                    elif field in ("assessed_value", "reo_value") and current[field] != value:
+                    elif current[field] != value:
                         flags.setdefault(apn, set()).add(f"conflicting_{field}")
             current["source"] = ",".join(sorted(set(str(current.get("source", "")).split(",") + [source])))
     clean: list[dict[str, object]] = []
     for apn, row in rows.items():
         missing = [field for field in ("county", "state", "assessed_value", "reo_value") if row.get(field) is None]
         if missing:
-            flags.setdefault(apn, set()).append if False else None
             flags.setdefault(apn, set()).update(f"missing_{field}" for field in missing)
         row["value_delta"] = (row["reo_value"] - row["assessed_value"] if row.get("reo_value") is not None and row.get("assessed_value") is not None else None)
         row["flags"] = sorted(flags.get(apn, set()))
@@ -112,12 +111,35 @@ def reconcile_csv_files(paths: Iterable[str | Path], db_path: str | Path | None 
     initialize_database(db_path)
     with connect(db_path) as conn:
         for row in records.to_dict(orient="records"):
+            # CSVs may not contain every canonical field, so explicitly supply
+            # null values for absent columns before binding the SQL parameters.
+            params = {
+                "apn": row.get("apn"),
+                "attom_id": row.get("attom_id"),
+                "county": row.get("county"),
+                "state": row.get("state"),
+                "address": row.get("address"),
+                "assessed_value": row.get("assessed_value"),
+                "reo_value": row.get("reo_value"),
+                "value_delta": row.get("value_delta"),
+                "status": row.get("status"),
+                "flags": json.dumps(row["flags"]),
+                "source": row.get("source"),
+            }
             conn.execute("""INSERT INTO parcels(apn,attom_id,county,state,address,assessed_value,reo_value,value_delta,status,flags,source)
                 VALUES(:apn,:attom_id,:county,:state,:address,:assessed_value,:reo_value,:value_delta,:status,:flags,:source)
-                ON CONFLICT(apn) DO UPDATE SET attom_id=excluded.attom_id, county=excluded.county, state=excluded.state,
-                address=excluded.address, assessed_value=excluded.assessed_value, reo_value=excluded.reo_value,
-                value_delta=excluded.value_delta, status=excluded.status, flags=excluded.flags, source=excluded.source,
-                updated_at=CURRENT_TIMESTAMP""", {**row, "flags": json.dumps(row["flags"])})
+                ON CONFLICT(apn) DO UPDATE SET
+                    attom_id=COALESCE(excluded.attom_id, parcels.attom_id),
+                    county=COALESCE(excluded.county, parcels.county),
+                    state=COALESCE(excluded.state, parcels.state),
+                    address=COALESCE(excluded.address, parcels.address),
+                    assessed_value=COALESCE(excluded.assessed_value, parcels.assessed_value),
+                    reo_value=COALESCE(excluded.reo_value, parcels.reo_value),
+                    value_delta=COALESCE(excluded.value_delta, parcels.value_delta),
+                    status=excluded.status,
+                    flags=excluded.flags,
+                    source=COALESCE(excluded.source, parcels.source),
+                    updated_at=CURRENT_TIMESTAMP""", params)
     return {"upserted": len(records), "exceptions": exceptions, "records": records.to_dict(orient="records")}
 
 

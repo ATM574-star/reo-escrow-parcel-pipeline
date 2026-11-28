@@ -59,9 +59,10 @@ def ingest_legacy_csv(path: str | Path, db_path: str | Path | None = None) -> di
             if not row["transaction_date"] or row["amount"] is None:
                 skipped += 1
                 continue
-            conn.execute("""INSERT INTO transactions(legacy_id,transaction_date,description,amount,currency,status)
-                VALUES(:legacy_id,:transaction_date,:description,:amount,:currency,'INTAKE')""", row)
-            inserted += 1
+            cur = conn.execute("""INSERT OR IGNORE INTO transactions
+                (legacy_id, transaction_date, description, amount, currency, status)
+                VALUES(:legacy_id, :transaction_date, :description, :amount, :currency, 'INTAKE')""", row)
+            inserted += cur.rowcount
     return {"inserted": inserted, "skipped": skipped}
 
 

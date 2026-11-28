@@ -9,6 +9,7 @@ from flask import Flask, jsonify, request
 from .crypto_audit import log_packet_audit
 from .db_schema import connect, initialize_database
 from .escrow_title_validator import validate_packet
+from .parcel_reconcile import normalize_apn
 
 
 def create_app(db_path: str | None = None) -> Flask:
@@ -33,8 +34,9 @@ def create_app(db_path: str | None = None) -> Flask:
 
     @app.get("/api/parcels/<apn>")
     def parcel_by_apn(apn: str):
+        normalized_apn = normalize_apn(apn)
         with connect(database) as conn:
-            row = conn.execute("SELECT * FROM parcels WHERE apn = ?", (apn.upper(),)).fetchone()
+            row = conn.execute("SELECT * FROM parcels WHERE apn = ?", (normalized_apn,)).fetchone()
         if row is None:
             return jsonify({"error": "parcel_not_found"}), 404
         return jsonify(dict(row))
