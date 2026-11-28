@@ -1,0 +1,9 @@
+entry_id,date,description,amount,currency
+QB-1999-001,1/15/99,Archive setup entry,"$1,200.00",USD
+QB-2003-014,2003-06-30,Property tax reconciliation,"$2,450.75",USD
+LED-2007-002,12/05/2007,Title search expense,"($325.00)",USD
+QB-2010-119,20101231,Escrow deposit,"$15,000.00",USD
+LED-2014-031,03-22-14,Recording fees,"$185.50",USD
+QB-2016-088,2016-11-02,Insurance adjustment,"-$740.00",USD
+ARCH-2018-007,2018-09-15,Closing cost allocation,"$1,875.25",USD
+QB-2019-020,07/04/19,Ledger carry-forward,"$0.00",USD
