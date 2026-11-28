@@ -12,3 +12,7 @@ data_private/
 # Keep only the intentionally synthetic, public fixtures.
 *.csv
 !sample_data/*.csv
+
+.coverage
+
+htmlcov/
